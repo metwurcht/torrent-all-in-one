@@ -228,3 +228,69 @@ func powershellProfile() (string, error) {
 	}
 	return "", errors.New("PowerShell introuvable : impossible de déterminer le fichier de profil")
 }
+
+// completePath complète un chemin de fichier ou de dossier pour le premier
+// argument de la commande racine.
+//
+// Cobra propose déjà les sous-commandes (config, update…) pour ce premier
+// argument ; or les scripts générés (fish, bash, zsh) ne basculent sur la
+// complétion de fichiers du shell que si aucune proposition n'est renvoyée.
+// On liste donc nous-mêmes le contenu du dossier pour que fichiers et
+// sous-commandes soient proposés ensemble.
+func completePath(_ *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
+	if len(args) > 0 {
+		return nil, cobra.ShellCompDirectiveNoFileComp
+	}
+
+	// Séparer la partie dossier de la partie nom en cours de saisie.
+	dirPart, namePart := "", toComplete
+	if i := strings.LastIndex(toComplete, "/"); i >= 0 {
+		dirPart, namePart = toComplete[:i+1], toComplete[i+1:]
+	}
+
+	dir := dirPart
+	if dir == "" {
+		dir = "."
+	} else if strings.HasPrefix(dir, "~/") {
+		if home, err := os.UserHomeDir(); err == nil {
+			dir = filepath.Join(home, dir[2:])
+		}
+	}
+
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, cobra.ShellCompDirectiveNoFileComp
+	}
+
+	var comps []string
+	onlyDirs := true
+	for _, e := range entries {
+		name := e.Name()
+		if !strings.HasPrefix(name, namePart) {
+			continue
+		}
+		// Fichiers cachés uniquement si l'utilisateur a commencé par « . »
+		if strings.HasPrefix(name, ".") && !strings.HasPrefix(namePart, ".") {
+			continue
+		}
+		isDir := e.IsDir()
+		if !isDir && e.Type()&fs.ModeSymlink != 0 {
+			if info, err := os.Stat(filepath.Join(dir, name)); err == nil && info.IsDir() {
+				isDir = true
+			}
+		}
+		if isDir {
+			name += "/"
+		} else {
+			onlyDirs = false
+		}
+		comps = append(comps, dirPart+name)
+	}
+
+	directive := cobra.ShellCompDirectiveNoFileComp
+	// Pas d'espace après un dossier pour pouvoir continuer à descendre dedans.
+	if len(comps) > 0 && onlyDirs {
+		directive |= cobra.ShellCompDirectiveNoSpace
+	}
+	return comps, directive
+}

@@ -41,8 +41,9 @@ Mise à jour:
 
 Autocomplétion (touche Tab):
   torrent-aio completion install`,
-	Args: cobra.ExactArgs(1),
-	RunE: runProcess,
+	Args:              cobra.ExactArgs(1),
+	RunE:              runProcess,
+	ValidArgsFunction: completePath,
 	PersistentPreRun: func(cmd *cobra.Command, args []string) {
 		startUpdateCheck(cmd)
 	},
